@@ -6,14 +6,12 @@ from google.genai.errors import ServerError
 from google.genai import types
 from app.core.config import settings
 from app.services.vector_service import VectorService
-from app.services.channel_profile_service import ChannelProfileService
 from app.core.exceptions import YouTubeAPIException
 
 class MatchmakingService:
     def __init__(self):
         self.client = genai.Client(api_key=settings.GEMINI_API_KEY)
         self.vector_service = VectorService()
-        self.channel_profile_service = ChannelProfileService(self.vector_service)
 
     async def generate_with_retry(
             self, 
@@ -71,24 +69,7 @@ class MatchmakingService:
         Key Topics: {topics_str}
         """
 
-        # 2. Save/Update channel in Vector DB
-        # metadata = {
-        #     "channel_id": str(target_channel_id),
-        #     "channel_title": str(target_profile.get("channel_title", "Unknown")),
-        #     "category": str(target_profile.get("category", "")),
-        #     "subscriber_band": str(target_profile.get("subscriber_band", "")),
-        #     "content_style": str(target_profile.get("content_style", "")),
-        #     "key_topics": topics_str,
-        #     "avg_views": avg_views,
-        # }
-
-        # self.channel_profile_service.upsert_channel_profile(
-        #     channel_id=target_channel_id,
-        #     profile_text=profile_text,
-        #     metadata=metadata
-        # )
-
-        # 3. Find lookalike channels
+        # 2. Find lookalike channels
         raw_similarity_results = self.vector_service.find_similar_channels(
             profile_text,
             top_k=5,
@@ -105,7 +86,7 @@ class MatchmakingService:
                 "competitor_analysis": {}
             }
 
-        # 4. Prompt Constraints
+        # 3. Prompt Constraints
         prompt = f"""
         You are a YouTube Strategic Brand & Creator Collaboration Consultant.
         

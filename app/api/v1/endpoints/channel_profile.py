@@ -3,6 +3,10 @@ from pydantic import BaseModel
 from app.services.channel_profile_service import ChannelProfileService
 from app.services.youtube_service import YouTubeService
 
+class UpdateChannelProfileRequest(BaseModel):
+    profile_text: str
+    metadata: dict
+
 router = APIRouter()
 
 # Dependency Providers
@@ -23,18 +27,6 @@ def get_subscriber_band(sub_count: int) -> str:
         return "100K-500K"
     else:
         return "500K+"
-
-def is_stats_matching(my_subs: int, candidate_subs: int) -> bool:
-    """
-    Check candidate channel that have close gap of subscribers (0.3x -3x of our channel)
-    """
-    if my_subs == 0:
-        return candidate_subs < 10000
-
-    ratio = candidate_subs / my_subs
-    min_subs = int(my_subs * 0.5)
-    max_subs = int(my_subs * 2.0)
-    return min_subs <= ratio <= max_subs
    
 @router.post("/insert-data/{channel_id}")
 async def insert_data(
@@ -45,6 +37,8 @@ async def insert_data(
     channel_profile_service: ChannelProfileService = Depends(get_channel_profile_service)
 ):
     try:
+        created_count = 0
+        skipped_count = 0
         # 1. ดึงข้อมูลรายละเอียดของช่องเรา
         channel_info = await youtube_service.get_channel_details(channel_id)
         if not channel_info:
@@ -86,23 +80,46 @@ async def insert_data(
                 Average Views: {cand_profile['avg_views']}
                 Key Topics: {', '.join(cand_topics)}
             """
-            
-            channel_profile_service.upsert_channel_profile(
-                channel_id=cand_id,
-                profile_text=profile_text,
-                metadata={
-                    "channel_id": cand_id,
-                    "channel_title": cand_profile['channel_title'],
-                    "category": cand_profile['category'],
-                    "subscriber_band": cand_profile['subscriber_band'],
-                    "content_style": cand_profile['content_style'],
-                    "key_topics": ', '.join(cand_topics),
-                    "avg_views": cand_views,
-                    }
-                )
-            print(f"✅ Upserted channel {cand_id} into PostgreSQL/pgvector successfully!")
-        
 
+            created = channel_profile_service.create_channel_profile(
+                channel_id=cand_id,
+                profile_text = profile_text,
+                metadata={
+                    "channel_title": cand_profile["channel_title"],
+                    "category": cand_profile["category"],
+                    "subscriber_band": cand_profile["subscriber_band"],
+                    "content_style": cand_profile["content_style"],
+                    "key_topics": ", ".join(cand_topics),
+                    "avg_views": cand_views,
+                }
+            )
+
+            if created:
+                created_count += 1
+            else:
+                skipped_count += 1
+
+        return {
+            "created": created_count,
+            "skipped_existing": skipped_count,
+}
     except HTTPException as he:
         raise he
-        
+
+@router.put("/{channel_id}")
+async def update_channel_profile(
+    channel_id: str = Path(..., description = "Youtube channel ID to update"),
+    request: UpdateChannelProfileRequest = ...,
+    channel_profile_service: ChannelProfileService = Depends(
+        get_channel_profile_service
+    ),
+):
+    updated = channel_profile_service.update_channel_profile(
+        channel_id = channel_id,
+        profile_text = request.profile_text,
+        metadata=request.metadata,
+    )
+
+    if not updated:
+        raise HTTPException(status_code = 404, detail="Channel not found")
+    return {"updated": True, "channel_id": channel_id}
